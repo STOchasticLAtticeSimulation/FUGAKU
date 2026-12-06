@@ -13,7 +13,7 @@ ll=0
 numdata=100
 for ((i=ll; i<ll+numdata; i++))
 do
-for m in 2000.
+for m in 100.
 do
    echo "calPzeta=$m"
    SIGMA=$m ./functions $i
