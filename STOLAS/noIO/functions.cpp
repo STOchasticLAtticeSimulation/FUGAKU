@@ -33,7 +33,7 @@ void compaction_recenter(std::array<double,NLnoiseAll>& Ndata, int noisefiledirN
   // center: mu2 peak
   int xmax = 0, ymax = 0, zmax = 0;
   {
-    constexpr int centerSearchRadius = 5; // lattice units; tune to taste
+    constexpr int centerSearchRadius = 1; // lattice units; tune to taste
     double bestVal = -LatticeLaplacianAt(Ndata, 0, 0, 0);
     for (int dx = -centerSearchRadius; dx <= centerSearchRadius; dx++) {
       int nx = ((dx % NLnoise) + NLnoise) % NLnoise;

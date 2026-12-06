@@ -241,24 +241,24 @@ void compaction(std::array<double,NLnoiseAll>& Ndata, int noisefiledirNo) {
   }
 
   int xmax = 0, ymax = 0, zmax = 0;
-  // {
-  //   constexpr int centerSearchRadius = 5; // lattice units; tune to taste
-  //   double bestVal = Ndata[0];
-  //   for (int dx = -centerSearchRadius; dx <= centerSearchRadius; dx++) {
-  //     int nx = ((dx % NLnoise) + NLnoise) % NLnoise;
-  //     for (int dy = -centerSearchRadius; dy <= centerSearchRadius; dy++) {
-  //       int ny = ((dy % NLnoise) + NLnoise) % NLnoise;
-  //       for (int dz = -centerSearchRadius; dz <= centerSearchRadius; dz++) {
-  //         int nz = ((dz % NLnoise) + NLnoise) % NLnoise;
-  //         double val = Ndata[nx*NLnoise*NLnoise + ny*NLnoise + nz];
-  //         if (val > bestVal) {
-  //           bestVal = val;
-  //           xmax = dx; ymax = dy; zmax = dz;
-  //         }
-  //       }
-  //     }
-  //   }
-  // }
+  {
+    constexpr int centerSearchRadius = 1; // lattice units; tune to taste
+    double bestVal = -LatticeLaplacianAt(Ndata, 0, 0, 0);
+    for (int dx = -centerSearchRadius; dx <= centerSearchRadius; dx++) {
+      int nx = ((dx % NLnoise) + NLnoise) % NLnoise;
+      for (int dy = -centerSearchRadius; dy <= centerSearchRadius; dy++) {
+        int ny = ((dy % NLnoise) + NLnoise) % NLnoise;
+        for (int dz = -centerSearchRadius; dz <= centerSearchRadius; dz++) {
+          int nz = ((dz % NLnoise) + NLnoise) % NLnoise;
+          double val = -LatticeLaplacianAt(Ndata, nx, ny, nz);
+          if (val > bestVal) {
+            bestVal = val;
+            xmax = dx; ymax = dy; zmax = dz;
+          }
+        }
+      }
+    }
+  }
 
   // radial profile
   for (size_t i=0; i<NLnoiseAll; i++) {
@@ -332,8 +332,8 @@ void compaction(std::array<double,NLnoiseAll>& Ndata, int noisefiledirNo) {
 
   // seed, mu2hat, k3hat, k_* r_m, zeta_m, Cbar_m, ln W
   prbfile << noisefiledirNo << ' ' << mu2hat << ' ' << k3hat << ' ' << kstar*rmax
-  << ' ' << zetam << ' ' << CompactionInt << ' ' << logw << std::endl;
-  std::cout << "ExportCompactionFunction" << std::endl;
+  << ' ' << zetam << ' ' << CompactionMax << ' ' << logw << std::endl;
+  std::cout << "ExportCompactionFunction " << xmax << ' ' << ymax << ' ' << zmax << std::endl;
 }
 
 #endif
