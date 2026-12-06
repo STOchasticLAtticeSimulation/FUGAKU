@@ -191,6 +191,9 @@ void evolution(int seed, int starttime, int endtime, int InterpolatingNo) {
 
       double Bias = biaslist[0][i];
 
+      #if MODEL==1
+        double phi_old = phi[0]; // for reflective boundary
+      #endif
       #if MODEL==2
         double phi_old = phi[0]; // for reflective boundary
         phi[0] = driftedPhievol[i][0];
@@ -234,8 +237,14 @@ void evolution(int seed, int starttime, int endtime, int InterpolatingNo) {
         phi[0] += phiamp * bias * Bias * GaussianFactor * dN;
       #endif
 
-      #if MODEL==2
-        // reflective boundary
+
+      // reflective boundary
+      #if MODEL==1
+        // if (phi_old <= 0 && phi[0] > 0) {
+        //   phi[0] = 2.0 * 0 - phi[0];
+        //   phi[1] = -phi[1];
+        // }
+      #elif MODEL==2
         if (phi_old <= phi1 && phi[0] > phi1) {
           phi[0] = 2.0 * phi1 - phi[0];
           phi[1] = -phi[1];
