@@ -1,6 +1,8 @@
 #ifndef INCLUDED_output_hpp_
 #define INCLUDED_output_hpp_
 
+#include <filesystem>
+
 
 // Common file name suffix of the per-simulation outputs:
 // <NLnoise>_<NFIELDS>_<NoisefiledirNo>_<Interpolatingnumber>_<calPzeta0>
@@ -12,9 +14,13 @@ std::string SimFileName(int NoisefiledirNo, int Interpolatingnumber){
 void OpenFiles(int NoisefiledirNo, int Interpolatingnumber){
   std::string FileName = SimFileName(NoisefiledirNo, Interpolatingnumber);
 
-  Nfile.open(Nfileprefix + FileName + std::string(".bin"), std::ios::binary);
-  Nfile << std::setprecision(10);
-  Nfilefail = Nfile.fail();
+  if (!slocal) {
+    Nfile.open(Nfileprefix + FileName + std::string(".bin"), std::ios::binary);
+    Nfile << std::setprecision(10);
+    Nfilefail = Nfile.fail();
+  } else { // Nmap is not saved (only the evolved points are valid)
+    Nfilefail = !std::filesystem::is_directory(sdatadir + "/" + model);
+  }
 
   if (sfield) {
     fieldfile.open(fieldfileprefix + FileName + std::string(".dat"));
@@ -74,6 +80,28 @@ void USRLength(int NoisefiledirNo){
 void save_zeta(){
   Nfile.write(reinterpret_cast<const char*>(&Ndata), sizeof(double) * NLnoiseAll);
   std::cout << "Export delta N map" << std::endl;
+}
+
+void save_zeta_local(int NoisefiledirNo, int Interpolatingnumber){
+  std::ofstream zetafile(zetafileprefix + SimFileName(NoisefiledirNo, Interpolatingnumber) + std::string(".bin"), std::ios::binary);
+  if (zetafile.fail()) {
+    std::cout << "zeta file fail" << std::endl;
+    return;
+  }
+
+  double Naverage = BoxAverageN(Ndata);
+  static std::array<double,NZcubeAll> buffer;
+  int n = 0;
+  for (int a = -Rlocal; a <= Rlocal; a++) {
+    for (int b = -Rlocal; b <= Rlocal; b++) {
+      for (int c = -Rlocal; c <= Rlocal; c++) {
+        buffer[n++] = Ndata[ZetaLatticeIndex(a, b, c)] - Naverage;
+      }
+    }
+  }
+  zetafile.write(reinterpret_cast<const char*>(buffer.data()), sizeof(double) * NZcubeAll);
+  zetafile.close();
+  std::cout << "Export zeta map ([-" << Rlocal << "," << Rlocal << "]^3)" << std::endl;
 }
 
 void save_field(){
@@ -228,12 +256,8 @@ void compaction(std::array<double,NLnoiseAll>& Ndata, int noisefiledirNo) {
   prbfile << std::setprecision(10);
   cmpfile << std::setprecision(10);
   
-  double Naverage = 0;
   double dr = 1;
-  for (size_t n = 0; n < NLnoiseAll; n++) {
-    Naverage += Ndata[n];
-  }
-  Naverage /= NLnoise*NLnoise*NLnoise;
+  double Naverage = BoxAverageN(Ndata);
 
   // zeta map
   for (size_t n = 0; n < NLnoiseAll; n++) {
@@ -262,6 +286,7 @@ void compaction(std::array<double,NLnoiseAll>& Ndata, int noisefiledirNo) {
 
   // radial profile
   for (size_t i=0; i<NLnoiseAll; i++) {
+    if (!regionmask[i]) continue;
     int nx=i/NLnoise/NLnoise ,ny=(i%(NLnoise*NLnoise))/NLnoise, nz=i%NLnoise;
     
     // centering
@@ -270,7 +295,7 @@ void compaction(std::array<double,NLnoiseAll>& Ndata, int noisefiledirNo) {
     nyt = (ny<=NLnoise/2+ymax ? ny-ymax : ny-ymax-NLnoise);
     nzt = (nz<=NLnoise/2+zmax ? nz-zmax : nz-zmax-NLnoise);
 
-    for (size_t ri=0; ri<NLnoise/2; ri++) {
+    for (size_t ri=0; ri<NRprofile; ri++) {
       double norm = std::abs(sqrt(nxt*nxt+nyt*nyt+nzt*nzt)-ri);
       if (norm<=dr/2.) {
         zetar[0][ri]++;
@@ -279,19 +304,19 @@ void compaction(std::array<double,NLnoiseAll>& Ndata, int noisefiledirNo) {
       }
     }
   }
-  for (size_t ri=0; ri<NLnoise/2; ri++) {
+  for (size_t ri=0; ri<NRprofile; ri++) {
     zetar[1][ri] /= zetar[0][ri]; // average
   }
 
   // derivative zeta
-  for (size_t ri=1; ri<NLnoise/2-1; ri++) {
+  for (size_t ri=1; ri<NRprofile-1; ri++) {
     dzetar[ri] = (zetar[1][ri+1] - zetar[1][ri-1])/(2.*dr);
   }
 
   // compaction function
   double CompactionMax=0, CompactionInt=0, rmax=0, Rmax=0, IntTemp=0;
   bool Cnegative = false;
-  for (size_t ri=0; ri<NLnoise/2; ri++) {
+  for (size_t ri=0; ri<NRprofile; ri++) {
     double CompactionTemp = 2./3.*(1. - pow(1 + ri*dzetar[ri], 2));
     IntTemp += ri*ri*CompactionTemp*exp(3.*zetar[1][ri])*(1 + ri*dzetar[ri]);
 
@@ -312,6 +337,9 @@ void compaction(std::array<double,NLnoiseAll>& Ndata, int noisefiledirNo) {
     cmpfile << ri << ' ' << CompactionTemp << std::endl;
   }
   CompactionInt /= pow(Rmax, 3)/3.;
+  if (slocal && rmax >= NRprofile-2) {
+    std::cout << "Warning: r_max = " << rmax << " is at the edge of the evolved region (Rlocal = " << Rlocal << "). Increase Rlocal." << std::endl;
+  }
 
   // compute weight
   double logw = 0.;

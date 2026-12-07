@@ -26,12 +26,16 @@ constexpr bool FFTWwisdom = false;
 // Outputs
 constexpr bool sfield = false; // Output field
 constexpr bool strajectory = false; // Output the trajectory
-constexpr bool spower = true; // Output the power spectrum
+constexpr bool spower = false; // Output the power spectrum
 constexpr bool sanimation = false; // Output the animation
 constexpr bool sweight = true; // Output the weight
 constexpr bool scompaction = true; // Output the compaction
+constexpr bool szeta = true; // Output zeta on the cube [-Rlocal,Rlocal]^3
 constexpr bool snoisemap = false; // Output the noisemap
 constexpr bool susrlength = false; // Output the noisemap
+
+constexpr bool slocal = true; // Evolve only the cube [-Rlocal,Rlocal]^3 and the even sublattice
+constexpr int Rlocal = 15; // Half width of the cube
 
 // Importance sampling
 const double nbias = 16.; // wavenumber of the bias

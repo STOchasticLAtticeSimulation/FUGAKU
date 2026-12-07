@@ -1,24 +1,7 @@
 #ifndef INCLUDED_simd_rk4_hpp_
 #define INCLUDED_simd_rk4_hpp_
 
-// Explicit SIMD RK4 drift-step kernel for the MODEL==2 (USR) piecewise-linear
-// potential, i.e. what used to be the ndiv-substep loop in evolution()
-// (STOLAS.hpp, the "for (int dn = 0; dn < ndiv; ++dn) stepper_noise.do_step(...)"
-// block). Measured to be >99% of the per-step lattice cost, and the compiler
-// does not auto-vectorize it: a branchless rewrite of VV/Vphi alone made the
-// scalar loop *slower* (extra arithmetic, no vectorization), while hand
-// intrinsics gave a real ~1.8x on NEON (verified in
-// STOLAS/noIO scratch benchmark). Lattice points are therefore batched by
-// hand: NEON (2 doubles/vector, tested on Apple Silicon) and SVE (runtime
-// vector length, for Fugaku's A64FX -- untested here, no SVE hardware
-// available; verify on Fugaku before trusting it) share the same structure.
-//
-// dphidN for MODEL==2 does not depend on N (the "t" argument is unused), so
-// this is an autonomous ODE and the classic 4th-order RK4 update below is
-// exactly what boost::numeric::odeint::runge_kutta4::do_step computes.
-//
-// phievol itself is left untouched -- calPphi/calPpi/RecalPphipi need the
-// pre-drift state -- results are written to driftedPhievol instead.
+// SIMD RK4 drift step for MODEL==2 (results in driftedPhievol; phievol is unchanged).
 
 #if defined(__ARM_FEATURE_SVE)
 #include <arm_sve.h>
@@ -56,14 +39,7 @@ inline void scalar_rk4_drift_tail(const std::array<state_type,NLnoiseAll>& phiev
 }
 
 #if defined(__ARM_FEATURE_SVE)
-// ---------------------------------------------------------------------------
-// SVE path (Fugaku / A64FX). NOT tested on real hardware -- there is no SVE
-// available on the Mac this was written on. Verify numerically against the
-// scalar path (see scalar_rk4_drift_tail above) on Fugaku before trusting
-// production runs on this path. Written as plain functions rather than
-// lambdas because sizeless SVE vector types cannot be captured by value into
-// a closure.
-// ---------------------------------------------------------------------------
+// SVE (Fugaku): not tested on hardware
 
 inline void simd_rhs_sve(svbool_t pg, svfloat64_t vphi1, svfloat64_t vphi2,
                           svfloat64_t vB1, svfloat64_t vB2, svfloat64_t vB3,
@@ -73,16 +49,16 @@ inline void simd_rhs_sve(svbool_t pg, svfloat64_t vphi1, svfloat64_t vphi2,
   svbool_t gt2 = svcmpgt_f64(pg, ph, vphi2);
   svbool_t gt1 = svcmpgt_f64(pg, ph, vphi1);
 
-  svfloat64_t base = svmla_f64_x(pg, vV0mB2phi1, svsub_f64_x(pg, ph, vphi2), vB3); // V0-B2*phi1 + (ph-phi2)*B3
-  svfloat64_t r2   = svmla_f64_x(pg, vV0mB2phi1phi2, ph, vB2);                     // V0-B2*(phi1+phi2) + ph*B2
-  svfloat64_t r1   = svmla_f64_x(pg, vV0mB1phi1mB2phi2, ph, vB1);                  // V0-B1*phi1-B2*phi2 + ph*B1
+  svfloat64_t base = svmla_f64_x(pg, vV0mB2phi1, svsub_f64_x(pg, ph, vphi2), vB3);
+  svfloat64_t r2   = svmla_f64_x(pg, vV0mB2phi1phi2, ph, vB2);
+  svfloat64_t r1   = svmla_f64_x(pg, vV0mB1phi1mB2phi2, ph, vB1);
   svfloat64_t vv = svsel_f64(gt2, r2, base);
   vv = svsel_f64(gt1, r1, vv);
 
   svfloat64_t vphi_ = svsel_f64(gt2, vB2, vB3);
   vphi_ = svsel_f64(gt1, vB1, vphi_);
 
-  svfloat64_t Hsq = svmul_f64_x(pg, svmla_f64_x(pg, vv, svmul_f64_x(pg, pp, pp), vhalf), vthird); // ((pp*pp)*0.5+vv)/3
+  svfloat64_t Hsq = svmul_f64_x(pg, svmla_f64_x(pg, vv, svmul_f64_x(pg, pp, pp), vhalf), vthird);
   svfloat64_t H = svsqrt_f64_x(pg, Hsq);
   svfloat64_t invH = svdiv_f64_x(pg, svdup_f64(1.0), H);
 
@@ -140,10 +116,7 @@ inline void simd_rk4_drift_batch(const std::array<state_type,NLnoiseAll>& phievo
 }
 
 #elif defined(__ARM_NEON)
-// ---------------------------------------------------------------------------
-// NEON path (dev machine, Apple Silicon). 2 doubles/vector. Verified: bit
-// consistent with the scalar path to ~1e-18, ~1.8x faster in isolation.
-// ---------------------------------------------------------------------------
+// NEON
 
 inline float64x2_t simd_VV_neon(float64x2_t ph, float64x2_t vphi1, float64x2_t vphi2,
                                  float64x2_t vB1, float64x2_t vB2, float64x2_t vB3) {
@@ -219,10 +192,7 @@ inline void simd_rk4_drift_batch(const std::array<state_type,NLnoiseAll>& phievo
 }
 
 #else
-// ---------------------------------------------------------------------------
-// Portable fallback: no NEON/SVE detected, just run the scalar kernel over
-// everything (still OpenMP-parallel across lattice points).
-// ---------------------------------------------------------------------------
+// scalar fallback
 
 inline int simd_width() { return 1; }
 

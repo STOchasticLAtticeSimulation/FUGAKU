@@ -30,7 +30,7 @@ all: $(MODEL)
 $(MODEL): $(MODEL).o
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
-$(MODEL).o: src/array_op.hpp STOLAS.hpp parameters.hpp model.hpp src/fft.hpp src/noise_shell.hpp src/noise_bias.hpp src/noise_bias_ssl2.hpp src/zoom.hpp src/laplacian.hpp src/output.hpp src/simd_rk4.hpp
+$(MODEL).o: src/array_op.hpp STOLAS.hpp parameters.hpp model.hpp src/fft.hpp src/noise_shell.hpp src/noise_bias.hpp src/noise_sparse.hpp src/noise_bias_ssl2.hpp src/zoom.hpp src/laplacian.hpp src/output.hpp src/local.hpp src/simd_rk4.hpp
 
 clean:
 	$(RM) *.o $(MODEL) $(FUNC)

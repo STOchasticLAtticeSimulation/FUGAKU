@@ -49,6 +49,7 @@ const double LL = 2.*M_PI/Hinit; // Box size L
 const double dx = LL/NLnoise; // Spacing of each lattice
 
 const std::string Nfileprefix = sdatadir + "/" + model + "/Nmap_";
+const std::string zetafileprefix = sdatadir + "/" + model + "/zeta_";
 const std::string fieldfileprefix = sdatadir + "/" + model + "/field_";
 const std::string trajectoryfileprefix = sdatadir + "/" + model + "/trajectory_";
 const std::string animationfileprefix = sdatadir + "/" + model + "/animation/animation_";
@@ -74,7 +75,6 @@ std::array<state_type,NLnoiseAll> PhidataAv{}; // use for averaging
 std::array<state_type,NLnoiseAll> Phidata{}; // use for zoom
 
 
-std::array<std::array<double,NLnoiseAll>,NFIELDS+1> biaslist{};
 std::array<std::array<double,NLnoiseAll>,NFIELDS+1+1> dwlist{};
 std::array<double,NLnoiseAll> laplacian{};
 std::array<double,NLnoiseAll> mutwo{};
@@ -99,6 +99,7 @@ std::array<double,NLnoise/2> dzetar{};
   const int ndiv  = (int)divdN;
 #endif
 
+#include "src/local.hpp"
 #ifdef USE_SSL2
 #include "src/noise_bias_ssl2.hpp"
 #else
@@ -114,6 +115,8 @@ std::array<double,NLnoise/2> dzetar{};
 
 // -- functions -----------------------
 void initialize(){
+  init_local_region();
+
   phii[0] = PHI_INIT;
   phii[1] = DPHI_INIT;
 
@@ -139,14 +142,19 @@ void evolution(int seed, int starttime, int endtime, int InterpolatingNo) {
   int animationstep = (starttime==firststep ? firststep/((double)aninum) : 0);
 
   for (size_t n=starttime; n<endtime; n++){
-    biaslist1D(n*dN);
+    double GaussianFactor = 1./dNbias/sqrt(2.*M_PI) * exp(-(N-Nbias)*(N-Nbias)/2./dNbias/dNbias);
 
     #if MODEL==3
       NFLOOP dwlist_gen(n*dN,seed,n,nf-1,InterpolatingNo);
     #else
-      dwlist_gen(n*dN,seed,n,0,InterpolatingNo); // for phi
+      dwlist_gen(n*dN,seed,n,0,InterpolatingNo,bias*GaussianFactor*sqrt_dN); // for phi
       dwlist_gen(n*dN,seed,n,1,InterpolatingNo); // for pi
     #endif
+
+    if(sweight){
+      weightlist[n] = noise_dw0[0];
+      weightbool[n] = true;
+    }
 
     if(snoisemap){
       if(n==totalstep-500) {
@@ -161,12 +169,12 @@ void evolution(int seed, int starttime, int endtime, int InterpolatingNo) {
     simd_rk4_drift_batch(phievol, driftedPhievol, ndiv, dNsub);
 #endif
 
-    double GaussianFactor = 1./dNbias/sqrt(2.*M_PI) * exp(-(N-Nbias)*(N-Nbias)/2./dNbias/dNbias);
-
+    const int nEvolve = evolveIdx.size();
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
-    for (int i=0; i<NLnoiseAll; i++){
+    for (int s=0; s<nEvolve; s++){
+      int i = evolveIdx[s];
       state_type phi = phievol[i];
 
       #if MODEL==1
@@ -184,12 +192,6 @@ void evolution(int seed, int starttime, int endtime, int InterpolatingNo) {
       #endif
 
       double dw = dwlist[0][i];
-      if(i==0 && sweight){
-        weightlist[n] = dw; // save weight data
-        weightbool[n] = true;
-      }
-
-      double Bias = biaslist[0][i];
 
       #if MODEL==1
         double phi_old = phi[0]; // for reflective boundary
@@ -223,7 +225,7 @@ void evolution(int seed, int starttime, int endtime, int InterpolatingNo) {
         double vminus1 = (calPphival-calPpival - combi1)/denomminus;
         double vminus2 = 2.*crosscor/denomminus;
 
-        double biaseddw = dw + bias * Bias * GaussianFactor * sqrt_dN;
+        double biaseddw = dw;
 
         phi[0] += (sqrtlam1*vplus1*biaseddw + sqrtlam2*vminus1*dwpi) * sqrt_dN;
         phi[1] += (sqrtlam1*vplus2*biaseddw + sqrtlam2*vminus2*dwpi) * sqrt_dN;
@@ -234,7 +236,6 @@ void evolution(int seed, int starttime, int endtime, int InterpolatingNo) {
         }
       #else
         phi[0] += phiamp * dw * sqrt_dN;
-        phi[0] += phiamp * bias * Bias * GaussianFactor * dN;
       #endif
 
 
@@ -418,11 +419,13 @@ void evolutionNoise(int seed, int averagetime) {
 
 
 void dNmap(int InterpolatingNo) {
+  const int nEvolve = evolveIdx.size();
 
 #ifdef _OPENMP
 #pragma omp parallel for schedule(guided)
 #endif
-  for (int i=0; i<NLnoiseAll; i++) {
+  for (int s=0; s<nEvolve; s++) {
+    int i = evolveIdx[s];
     int numstep = 0;
     int LatticePoint = i;
     double N = dN*(totalstep + InterpolatingNo*itpstep) + Nnoise[LatticePoint];
@@ -488,6 +491,7 @@ void dNmap(int InterpolatingNo) {
     Ndata[LatticePoint] = N;
     phievol[LatticePoint] = phi;
   }
+
 }
 
 

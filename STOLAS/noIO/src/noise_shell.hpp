@@ -21,12 +21,6 @@ inline void init_shell_radius() {
   }
 }
 
-// judge if point is in nsigma sphere shell
-inline bool innsigma(int nx, int ny, int nz, int Num, double nsigma, double dn) {
-  int idx = nx*Num*Num + ny*Num + nz;
-  return std::abs(shellRadius[idx] - nsigma) <= dn/2.;
-}
-
 // judge real point
 inline bool realpoint(int nx, int ny, int nz, int Num) {
   return (nx==0||nx==Num/2) && (ny==0||ny==Num/2) && (nz==0||nz==Num/2);

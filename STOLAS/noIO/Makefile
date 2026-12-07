@@ -21,8 +21,8 @@ $(MODEL): $(MODEL).o
 $(FUNC): $(FUNC).o
 	$(CXX) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
-$(MODEL).o: src/array_op.hpp STOLAS.hpp parameters.hpp model.hpp src/fft.hpp src/noise_bias.hpp src/zoom.hpp src/laplacian.hpp src/output.hpp
-$(FUNC).o: src/array_op.hpp STOLAS.hpp parameters.hpp model.hpp src/fft.hpp src/noise_bias.hpp src/zoom.hpp src/laplacian.hpp src/output.hpp
+$(MODEL).o: src/array_op.hpp STOLAS.hpp parameters.hpp model.hpp src/fft.hpp src/noise_bias.hpp src/noise_sparse.hpp src/zoom.hpp src/laplacian.hpp src/output.hpp src/local.hpp
+$(FUNC).o: src/array_op.hpp STOLAS.hpp parameters.hpp model.hpp src/fft.hpp src/noise_bias.hpp src/noise_sparse.hpp src/zoom.hpp src/laplacian.hpp src/output.hpp src/local.hpp
 
 
 clean:

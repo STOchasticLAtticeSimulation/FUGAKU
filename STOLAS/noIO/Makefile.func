@@ -13,7 +13,7 @@ all: $(FUNC)
 $(FUNC): $(FUNC).o
 	$(CXX) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
-$(FUNC).o: src/array_op.hpp STOLAS.hpp parameters.hpp model.hpp src/fft.hpp src/noise_bias.hpp src/zoom.hpp src/laplacian.hpp src/output.hpp
+$(FUNC).o: src/array_op.hpp STOLAS.hpp parameters.hpp model.hpp src/fft.hpp src/noise_bias.hpp src/noise_sparse.hpp src/zoom.hpp src/laplacian.hpp src/output.hpp src/local.hpp
 
 clean:
 	$(RM) $(FUNC).o $(FUNC)

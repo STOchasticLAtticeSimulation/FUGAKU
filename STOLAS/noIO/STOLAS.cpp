@@ -79,7 +79,8 @@ int main(int argc, char* argv[])
       dNmap(interpolatingnumber);
     }
 
-    save_zeta(); // save delta N map
+    if(!slocal) save_zeta(); // save delta N map
+    if(szeta) save_zeta_local(seed_val, interpolatingnumber);
     if(spower) spectrum(Ndata,interpolatingnumber);
     if(sfield) save_field();
     if(sweight) weight(seed_val);
