@@ -53,7 +53,7 @@ export XOS_MMM_L_PAGING_POLICY="demand:demand:demand"
 
 MODEL=$(grep '^#define MODEL' model.hpp | awk '{print $3}')
 
-data=$(grep 'const std::string sdatadir' parameters.hpp \
+data=$(grep -E '^[[:space:]]*const std::string sdatadir' parameters.hpp \
         | sed 's|//.*||' \
         | sed 's/.*= *"\(.*\)".*/\1/')
 

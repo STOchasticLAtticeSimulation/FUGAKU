@@ -12,7 +12,7 @@
 
 MODEL=$(grep '^#define MODEL' model.hpp | awk '{print $3}')
 
-data=$(grep 'const std::string sdatadir' parameters.hpp \
+data=$(grep -E '^[[:space:]]*const std::string sdatadir' parameters.hpp \
         | sed 's|//.*||' \
         | sed 's/.*= *"\(.*\)".*/\1/')
 
@@ -34,7 +34,7 @@ mkdir -p "$data/$model"
 mkdir -p "$data/$model/animation"
 
 ll=0
-numdata=100
+numdata=1
 for ((i=ll; i<ll+numdata; i++))
 do
 for m in 100.
