@@ -5,35 +5,35 @@
 
 #if defined(__ARM_FEATURE_SVE)
 #include <arm_sve.h>
-#elif defined(__ARM_NEON)
-#include <arm_neon.h>
 #endif
 
 static std::array<state_type,NLnoiseAll> driftedPhievol{};
 
-inline void scalar_rk4_drift_tail(const std::array<state_type,NLnoiseAll>& phievol,
-                                   std::array<state_type,NLnoiseAll>& out,
+inline void scalar_rk4_rhs(double ph, double pp, double &dph, double &dpp) {
+  double vv   = (ph>phi1) ? (V0+B1*(ph-phi1)-B2*phi2)
+              : (ph>phi2) ? (V0+B2*(ph-phi1-phi2))
+                          : (V0+B3*(ph-phi2)-B2*phi1);
+  double vphi = (ph>phi1) ? B1 : (ph>phi2) ? B2 : B3;
+  double H = std::sqrt((pp*pp*0.5 + vv)/3.0);
+  dph = pp/H;
+  dpp = -3.0*pp - vphi/H;
+}
+
+inline void scalar_rk4_step(double& ph, double& pp, double h) {
+  double k1p,k1i,k2p,k2i,k3p,k3i,k4p,k4i;
+  scalar_rk4_rhs(ph, pp, k1p, k1i);
+  scalar_rk4_rhs(ph+0.5*h*k1p, pp+0.5*h*k1i, k2p, k2i);
+  scalar_rk4_rhs(ph+0.5*h*k2p, pp+0.5*h*k2i, k3p, k3i);
+  scalar_rk4_rhs(ph+h*k3p,     pp+h*k3i,     k4p, k4i);
+  ph += h/6.0*(k1p+2*k2p+2*k3p+k4p);
+  pp += h/6.0*(k1i+2*k2i+2*k3i+k4i);
+}
+
+inline void scalar_rk4_drift_tail(const state_type* phievol, state_type* out,
                                    int from, int to, int ndivLocal, double dNsubLocal) {
   for (int i = from; i < to; i++) {
     double ph = phievol[i][0], pp = phievol[i][1];
-    for (int dn = 0; dn < ndivLocal; dn++) {
-      auto rhs = [](double ph_, double pp_, double &dph, double &dpp) {
-        double vv    = (ph_>phi1) ? (V0+B1*(ph_-phi1)-B2*phi2)
-                     : (ph_>phi2) ? (V0+B2*(ph_-phi1-phi2))
-                                  : (V0+B3*(ph_-phi2)-B2*phi1);
-        double vphi_ = (ph_>phi1) ? B1 : (ph_>phi2) ? B2 : B3;
-        double H = std::sqrt((pp_*pp_*0.5 + vv)/3.0);
-        dph = pp_/H;
-        dpp = -3.0*pp_ - vphi_/H;
-      };
-      double k1p,k1i,k2p,k2i,k3p,k3i,k4p,k4i;
-      rhs(ph, pp, k1p, k1i);
-      rhs(ph+0.5*dNsubLocal*k1p, pp+0.5*dNsubLocal*k1i, k2p, k2i);
-      rhs(ph+0.5*dNsubLocal*k2p, pp+0.5*dNsubLocal*k2i, k3p, k3i);
-      rhs(ph+dNsubLocal*k3p,     pp+dNsubLocal*k3i,     k4p, k4i);
-      ph += dNsubLocal/6.0*(k1p+2*k2p+2*k3p+k4p);
-      pp += dNsubLocal/6.0*(k1i+2*k2i+2*k3i+k4i);
-    }
+    for (int dn = 0; dn < ndivLocal; dn++) scalar_rk4_step(ph, pp, dNsubLocal);
     out[i][0] = ph; out[i][1] = pp;
   }
 }
@@ -68,9 +68,8 @@ inline void simd_rhs_sve(svbool_t pg, svfloat64_t vphi1, svfloat64_t vphi2,
 
 inline int simd_width() { return (int)svcntd(); }
 
-inline void simd_rk4_drift_batch(const std::array<state_type,NLnoiseAll>& phievol,
-                                  std::array<state_type,NLnoiseAll>& out,
-                                  int ndivLocal, double dNsubLocal) {
+inline void simd_rk4_drift_kernel(const state_type* phievol, state_type* out, int n,
+                                   int ndivLocal, double dNsubLocal) {
   const svbool_t pg = svptrue_b64();
   const svfloat64_t vphi1 = svdup_f64(phi1), vphi2 = svdup_f64(phi2);
   const svfloat64_t vB1 = svdup_f64(B1), vB2 = svdup_f64(B2), vB3 = svdup_f64(B3);
@@ -82,7 +81,7 @@ inline void simd_rk4_drift_batch(const std::array<state_type,NLnoiseAll>& phievo
   const svfloat64_t vtwo = svdup_f64(2.0);
 
   const int VW = (int)svcntd();
-  const int nVec = (NLnoiseAll/VW)*VW;
+  const int nVec = (n/VW)*VW;
 
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
@@ -112,101 +111,83 @@ inline void simd_rk4_drift_batch(const std::array<state_type,NLnoiseAll>& phievo
     svst2_f64(pg, &out[i][0], svcreate2_f64(phi0, pi0));
   }
 
-  scalar_rk4_drift_tail(phievol, out, nVec, NLnoiseAll, ndivLocal, dNsubLocal);
-}
-
-#elif defined(__ARM_NEON)
-// NEON
-
-inline float64x2_t simd_VV_neon(float64x2_t ph, float64x2_t vphi1, float64x2_t vphi2,
-                                 float64x2_t vB1, float64x2_t vB2, float64x2_t vB3) {
-  uint64x2_t gt2 = vcgtq_f64(ph, vphi2);
-  uint64x2_t gt1 = vcgtq_f64(ph, vphi1);
-  float64x2_t base = vaddq_f64(vdupq_n_f64(V0 - B2*phi1), vmulq_f64(vsubq_f64(ph, vphi2), vB3));
-  float64x2_t r2   = vaddq_f64(vdupq_n_f64(V0 - B2*(phi1+phi2)), vmulq_f64(ph, vB2));
-  float64x2_t r1   = vaddq_f64(vdupq_n_f64(V0 - B1*phi1 - B2*phi2), vmulq_f64(ph, vB1));
-  float64x2_t v = vbslq_f64(gt2, r2, base);
-  v = vbslq_f64(gt1, r1, v);
-  return v;
-}
-
-inline float64x2_t simd_Vphi_neon(float64x2_t ph, float64x2_t vphi1, float64x2_t vphi2,
-                                   float64x2_t vB1, float64x2_t vB2, float64x2_t vB3) {
-  uint64x2_t gt2 = vcgtq_f64(ph, vphi2);
-  uint64x2_t gt1 = vcgtq_f64(ph, vphi1);
-  float64x2_t v = vbslq_f64(gt2, vB2, vB3);
-  v = vbslq_f64(gt1, vB1, v);
-  return v;
-}
-
-inline void simd_rhs_neon(float64x2_t vphi1, float64x2_t vphi2, float64x2_t vB1, float64x2_t vB2, float64x2_t vB3,
-                           float64x2_t ph, float64x2_t pp, float64x2_t &dph, float64x2_t &dpp) {
-  float64x2_t Hsq = vmulq_f64(vaddq_f64(vmulq_n_f64(vmulq_f64(pp,pp), 0.5),
-                                         simd_VV_neon(ph,vphi1,vphi2,vB1,vB2,vB3)),
-                               vdupq_n_f64(1.0/3.0));
-  float64x2_t H = vsqrtq_f64(Hsq);
-  float64x2_t invH = vdivq_f64(vdupq_n_f64(1.0), H);
-  dph = vmulq_f64(pp, invH);
-  dpp = vsubq_f64(vmulq_n_f64(pp, -3.0), vmulq_f64(simd_Vphi_neon(ph,vphi1,vphi2,vB1,vB2,vB3), invH));
-}
-
-inline int simd_width() { return 2; }
-
-inline void simd_rk4_drift_batch(const std::array<state_type,NLnoiseAll>& phievol,
-                                  std::array<state_type,NLnoiseAll>& out,
-                                  int ndivLocal, double dNsubLocal) {
-  constexpr int VW = 2;
-  constexpr int nVec = (NLnoiseAll/VW)*VW;
-
-  const float64x2_t vphi1 = vdupq_n_f64(phi1), vphi2 = vdupq_n_f64(phi2);
-  const float64x2_t vB1 = vdupq_n_f64(B1), vB2 = vdupq_n_f64(B2), vB3 = vdupq_n_f64(B3);
-  const float64x2_t vh = vdupq_n_f64(dNsubLocal), vh2 = vdupq_n_f64(0.5*dNsubLocal), vh6 = vdupq_n_f64(dNsubLocal/6.0);
-
-#ifdef _OPENMP
-#pragma omp parallel for schedule(static)
-#endif
-  for (int i = 0; i < nVec; i += VW) {
-    float64x2x2_t pair = vld2q_f64(&phievol[i][0]);
-    float64x2_t phi0 = pair.val[0];
-    float64x2_t pi0  = pair.val[1];
-
-    for (int dn = 0; dn < ndivLocal; dn++) {
-      float64x2_t k1p,k1i,k2p,k2i,k3p,k3i,k4p,k4i;
-      simd_rhs_neon(vphi1,vphi2,vB1,vB2,vB3, phi0, pi0, k1p, k1i);
-      simd_rhs_neon(vphi1,vphi2,vB1,vB2,vB3, vaddq_f64(phi0, vmulq_f64(vh2,k1p)), vaddq_f64(pi0, vmulq_f64(vh2,k1i)), k2p, k2i);
-      simd_rhs_neon(vphi1,vphi2,vB1,vB2,vB3, vaddq_f64(phi0, vmulq_f64(vh2,k2p)), vaddq_f64(pi0, vmulq_f64(vh2,k2i)), k3p, k3i);
-      simd_rhs_neon(vphi1,vphi2,vB1,vB2,vB3, vaddq_f64(phi0, vmulq_f64(vh, k3p)), vaddq_f64(pi0, vmulq_f64(vh, k3i)), k4p, k4i);
-
-      float64x2_t sump = vaddq_f64(vaddq_f64(k1p,k4p), vmulq_n_f64(vaddq_f64(k2p,k3p), 2.0));
-      float64x2_t sumi = vaddq_f64(vaddq_f64(k1i,k4i), vmulq_n_f64(vaddq_f64(k2i,k3i), 2.0));
-      phi0 = vaddq_f64(phi0, vmulq_f64(vh6, sump));
-      pi0  = vaddq_f64(pi0,  vmulq_f64(vh6, sumi));
-    }
-
-    float64x2x2_t outpair;
-    outpair.val[0] = phi0; outpair.val[1] = pi0;
-    vst2q_f64(&out[i][0], outpair);
-  }
-
-  scalar_rk4_drift_tail(phievol, out, nVec, NLnoiseAll, ndivLocal, dNsubLocal);
+  scalar_rk4_drift_tail(phievol, out, nVec, n, ndivLocal, dNsubLocal);
 }
 
 #else
-// scalar fallback
+// generic (x86, Mac etc.): blocks of points, inner loop over points for auto-vectorisation
 
 inline int simd_width() { return 1; }
 
-inline void simd_rk4_drift_batch(const std::array<state_type,NLnoiseAll>& phievol,
-                                  std::array<state_type,NLnoiseAll>& out,
-                                  int ndivLocal, double dNsubLocal) {
+constexpr int RK4_BLOCK = 16;
+
+// one RK4 stage per loop (simple loops vectorise also with old GCC);
+// k1 of the next substep is computed in the update loop
+inline void simd_rk4_drift_kernel(const state_type* phievol, state_type* out, int n,
+                                   int ndivLocal, double dNsubLocal) {
+  const int nBlock = n / RK4_BLOCK;
+  const double h = dNsubLocal;
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
-  for (int i = 0; i < NLnoiseAll; i++) {
-    scalar_rk4_drift_tail(phievol, out, i, i+1, ndivLocal, dNsubLocal);
+  for (int c = 0; c < nBlock; c++) {
+    constexpr int B = RK4_BLOCK;
+    const int i0 = c*B;
+    double ph[B], pp[B], k1p[B], k1i[B], k2p[B], k2i[B], k3p[B], k3i[B], k4p[B], k4i[B];
+    for (int b = 0; b < B; b++) {
+      ph[b] = phievol[i0+b][0]; pp[b] = phievol[i0+b][1];
+      scalar_rk4_rhs(ph[b], pp[b], k1p[b], k1i[b]);
+    }
+    for (int dn = 0; dn < ndivLocal; dn++) {
+#pragma omp simd
+      for (int b = 0; b < B; b++) scalar_rk4_rhs(ph[b]+0.5*h*k1p[b], pp[b]+0.5*h*k1i[b], k2p[b], k2i[b]);
+#pragma omp simd
+      for (int b = 0; b < B; b++) scalar_rk4_rhs(ph[b]+0.5*h*k2p[b], pp[b]+0.5*h*k2i[b], k3p[b], k3i[b]);
+#pragma omp simd
+      for (int b = 0; b < B; b++) scalar_rk4_rhs(ph[b]+h*k3p[b], pp[b]+h*k3i[b], k4p[b], k4i[b]);
+      if (dn+1 < ndivLocal) {
+#pragma omp simd
+        for (int b = 0; b < B; b++) {
+          double p = ph[b] + h/6.0*(k1p[b]+2*k2p[b]+2*k3p[b]+k4p[b]);
+          double q = pp[b] + h/6.0*(k1i[b]+2*k2i[b]+2*k3i[b]+k4i[b]);
+          ph[b] = p; pp[b] = q;
+          scalar_rk4_rhs(p, q, k1p[b], k1i[b]);
+        }
+      } else {
+#pragma omp simd
+        for (int b = 0; b < B; b++) {
+          ph[b] += h/6.0*(k1p[b]+2*k2p[b]+2*k3p[b]+k4p[b]);
+          pp[b] += h/6.0*(k1i[b]+2*k2i[b]+2*k3i[b]+k4i[b]);
+        }
+      }
+    }
+    for (int b = 0; b < B; b++) { out[i0+b][0] = ph[b]; out[i0+b][1] = pp[b]; }
   }
+  scalar_rk4_drift_tail(phievol, out, nBlock*RK4_BLOCK, n, ndivLocal, dNsubLocal);
 }
 
 #endif
+
+// slocal: the evolved points are gathered into a contiguous buffer
+inline void simd_rk4_drift_batch(const std::array<state_type,NLnoiseAll>& phievol,
+                                 std::array<state_type,NLnoiseAll>& out,
+                                 int ndivLocal, double dNsubLocal) {
+  if (!slocal) {
+    simd_rk4_drift_kernel(phievol.data(), out.data(), NLnoiseAll, ndivLocal, dNsubLocal);
+    return;
+  }
+  static std::vector<state_type> bufin, bufout;
+  const int n = evolveIdx.size();
+  bufin.resize(n); bufout.resize(n);
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+  for (int s = 0; s < n; s++) bufin[s] = phievol[evolveIdx[s]];
+  simd_rk4_drift_kernel(bufin.data(), bufout.data(), n, ndivLocal, dNsubLocal);
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+  for (int s = 0; s < n; s++) out[evolveIdx[s]] = bufout[s];
+}
 
 #endif

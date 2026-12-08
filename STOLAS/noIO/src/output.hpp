@@ -1,7 +1,7 @@
 #ifndef INCLUDED_output_hpp_
 #define INCLUDED_output_hpp_
 
-#include <filesystem>
+#include <sys/stat.h>
 
 
 // Common file name suffix of the per-simulation outputs:
@@ -19,7 +19,8 @@ void OpenFiles(int NoisefiledirNo, int Interpolatingnumber){
     Nfile << std::setprecision(10);
     Nfilefail = Nfile.fail();
   } else { // Nmap is not saved (only the evolved points are valid)
-    Nfilefail = !std::filesystem::is_directory(sdatadir + "/" + model);
+    struct stat st;
+    Nfilefail = stat((sdatadir + "/" + model).c_str(), &st) != 0 || !S_ISDIR(st.st_mode);
   }
 
   if (sfield) {
@@ -50,12 +51,7 @@ void save_N1N2(int NoisefiledirNo){
   N1N2fileA.open(sdatadir + "/" + model + "/N1N2_" + FileName + std::string(".dat"));
   N1N2fileA << std::setprecision(10);
 
-  double N1av=0., N2av=0.;
-  for (int i=0; i<NLnoiseAll; i++){
-    N1av += N1list[i];
-    N2av += N2list[i];
-  }  
-  N1N2fileA << N1av/NLnoiseAll << ' ' << N2av/NLnoiseAll << std::endl;
+  N1N2fileA << BoxAverageN(N1list) << ' ' << BoxAverageN(N2list) << std::endl;
   std::cout << "Export N1 and N2" << std::endl;
   N1N2fileA.close();
 }

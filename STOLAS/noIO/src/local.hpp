@@ -14,9 +14,7 @@ static_assert(!slocal || (!spower && !sfield && !sanimation && !EoI_noise && int
 static_assert(!slocal || Rlocal >= 6, "slocal: Rlocal must be >= 6");
 static_assert(!slocal || NLnoise % 4 == 0, "slocal: NLnoise must be a multiple of 4");
 static_assert(!(slocal || szeta) || 2*Rlocal + 1 <= NLnoise, "2*Rlocal+1 must be <= NLnoise");
-#if MODEL==2
-static_assert(!slocal, "slocal is not supported for MODEL 2");
-#endif
+static_assert(!slocal || !susrlength, "slocal: susrlength needs the full box");
 
 // ---- evolved points and <N> ----
 
