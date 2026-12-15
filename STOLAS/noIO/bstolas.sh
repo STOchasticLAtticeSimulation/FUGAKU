@@ -37,7 +37,7 @@ ll=0
 numdata=1
 for ((i=ll; i<ll+numdata; i++))
 do
-for m in 100.
+for m in 500.
 do
    echo "calPzeta=$m"
    SIGMA=$m ./STOLAS $i
