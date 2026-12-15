@@ -48,16 +48,16 @@ const double Hinit = hubble({PHI_INIT,DPHI_INIT});
 const double LL = 2.*M_PI/Hinit; // Box size L
 const double dx = LL/NLnoise; // Spacing of each lattice
 
-const std::string Nfileprefix = sdatadir + "/" + model + "/Nmap_";
-const std::string zetafileprefix = sdatadir + "/" + model + "/zeta_";
+const std::string Nfileprefix = sdatadir + "/" + model + "/NmapFile/Nmap_";
+const std::string zetafileprefix = sdatadir + "/" + model + "/zetaFile/zeta_";
 const std::string fieldfileprefix = sdatadir + "/" + model + "/field_";
 const std::string trajectoryfileprefix = sdatadir + "/" + model + "/trajectory_";
 const std::string animationfileprefix = sdatadir + "/" + model + "/animation/animation_";
 const std::string powfileprefix = sdatadir + "/" + model + "/power_";
 const std::string powsfileprefix = sdatadir + "/" + model + "/powers";
-const std::string cmpfileprefix = sdatadir + "/" + model + "/compaction_";
+const std::string cmpfileprefix = sdatadir + "/" + model + "/compactionFile/compaction_";
 const std::string prbfileprefix = sdatadir + "/" + model + "/probabilities";
-const std::string logwfileprefix = sdatadir + "/" + model + "/logw_";
+const std::string logwfileprefix = sdatadir + "/" + model + "/logwFile/logw_";
 const std::string mu2fileprefix = sdatadir + "/" + model + "/mu2_";
 const std::string k3fileprefix = sdatadir + "/" + model + "/k3_";
 

@@ -31,7 +31,15 @@ fi
 
 mkdir -p "$data"
 mkdir -p "$data/$model"
+mkdir -p "$data/$model/NmapFile"
+mkdir -p "$data/$model/zetaFile"
+mkdir -p "$data/$model/compactionFile"
+mkdir -p "$data/$model/logwFile"
 mkdir -p "$data/$model/animation"
+
+if [ "$MODEL" -eq 2 ]; then
+    mkdir -p "$data/$model/N1N2File"
+fi
 
 ll=0
 numdata=1
