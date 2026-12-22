@@ -48,7 +48,7 @@ void OpenFiles(int NoisefiledirNo, int Interpolatingnumber){
 void save_N1N2(int NoisefiledirNo){
   std::ofstream N1N2fileA;
   std::string FileName = SimFileName(NoisefiledirNo, 0);
-  N1N2fileA.open(sdatadir + "/" + model + "/N1N2_" + FileName + std::string(".dat"));
+  N1N2fileA.open(sdatadir + "/" + model + "/N1N2file//N1N2_" + FileName + std::string(".dat"));
   N1N2fileA << std::setprecision(10);
 
   N1N2fileA << BoxAverageN(N1list) << ' ' << BoxAverageN(N2list) << std::endl;
